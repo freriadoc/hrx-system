@@ -158,6 +158,12 @@ iree_status_t iree_hal_streaming_stream_create(
 void iree_hal_streaming_stream_retain(iree_hal_streaming_stream_t* stream);
 void iree_hal_streaming_stream_release(iree_hal_streaming_stream_t* stream);
 
+// True when |stream|'s queue family executes dispatches. A stream on a
+// transfer-only family (hipHRXStreamCreateTransfer) records copies, fills, host
+// calls and event operations only; kernel and graph launches on it are refused.
+bool iree_hal_streaming_stream_can_dispatch(
+    const iree_hal_streaming_stream_t* stream);
+
 // Submits pending commands and publishes native writes to the system before
 // the resulting stream timeline point completes.
 // Synchronization: none (submits to queue, non-blocking).

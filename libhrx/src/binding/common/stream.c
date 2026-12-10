@@ -340,6 +340,15 @@ bool iree_hal_streaming_stream_retain_context(
   return *out_context != NULL;
 }
 
+bool iree_hal_streaming_stream_can_dispatch(
+    const iree_hal_streaming_stream_t* stream) {
+  return !stream->queue ||
+         iree_any_bit_set(
+             iree_hal_queue_family_spec(iree_hal_queue_family(stream->queue))
+                 ->role_flags,
+             IREE_HAL_QUEUE_FAMILY_ROLE_FLAG_DISPATCH);
+}
+
 iree_status_t iree_hal_streaming_stream_flush_locked(
     iree_hal_streaming_stream_t* stream) {
   IREE_ASSERT_ARGUMENT(stream);
@@ -1195,6 +1204,12 @@ iree_status_t iree_hal_streaming_launch_kernel(
     IREE_TRACE_ZONE_END(z0);
     return iree_ok_status();
   }
+  if (IREE_UNLIKELY(!iree_hal_streaming_stream_can_dispatch(stream))) {
+    iree_hal_streaming_context_release(context);
+    IREE_TRACE_ZONE_END(z0);
+    return iree_make_status(IREE_STATUS_UNIMPLEMENTED,
+                            "kernel launch on a transfer-only stream");
+  }
 
   const bool has_parameter_metadata =
       export_info->parameters != NULL || export_info->parameter_count == 0;
@@ -1413,6 +1428,10 @@ iree_status_t iree_hal_streaming_launch_kernel_batch(
     if (!launch->symbol || !launch->stream) {
       return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
                               "kernel launch batch contains a null handle");
+    }
+    if (!iree_hal_streaming_stream_can_dispatch(launch->stream)) {
+      return iree_make_status(IREE_STATUS_UNIMPLEMENTED,
+                              "kernel launch on a transfer-only stream");
     }
     if (launch->symbol->type != IREE_HAL_STREAMING_SYMBOL_TYPE_FUNCTION) {
       return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,

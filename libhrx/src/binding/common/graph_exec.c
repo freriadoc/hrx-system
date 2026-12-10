@@ -1067,6 +1067,13 @@ iree_status_t iree_hal_streaming_graph_exec_launch(
     IREE_TRACE_ZONE_END(z0);
     return iree_make_status(IREE_STATUS_INVALID_ARGUMENT);
   }
+  if (!iree_hal_streaming_stream_can_dispatch(stream)) {
+    iree_slim_mutex_unlock(&exec->launch_mutex);
+    iree_slim_mutex_unlock(&stream->mutex);
+    IREE_TRACE_ZONE_END(z0);
+    return iree_make_status(IREE_STATUS_UNIMPLEMENTED,
+                            "graph launch on a transfer-only stream");
+  }
   if (!iree_status_is_ok(exec->terminal_status)) {
     iree_status_t status = iree_status_clone(exec->terminal_status);
     iree_slim_mutex_unlock(&exec->launch_mutex);
