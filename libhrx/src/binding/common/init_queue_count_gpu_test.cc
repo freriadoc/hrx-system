@@ -109,9 +109,13 @@ TEST_F(StreamingQueueCountGpuTest, ProvisionsTheRequestedQueueCount) {
               static_cast<uint32_t>(std::atoi(queue_count)));
     iree_hal_streaming_cleanup_global();
   }
-  // Unset keeps the driver's default inventory.
+  // Avalon branch: unset provisions one queue, empty keeps the driver's
+  // default inventory.
   IREE_ASSERT_OK(Initialize(nullptr));
-  EXPECT_GT(ProvisionedDispatchQueueCount(), 0u);
+  EXPECT_EQ(ProvisionedDispatchQueueCount(), 1u);
+  iree_hal_streaming_cleanup_global();
+  IREE_ASSERT_OK(Initialize(""));
+  EXPECT_GT(ProvisionedDispatchQueueCount(), 1u);
 }
 
 TEST_F(StreamingQueueCountGpuTest, RejectsInvalidQueueCountsBeforeActivation) {

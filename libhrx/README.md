@@ -150,6 +150,8 @@ uses only the first one, plus a second one for bulk context copies. Some
 drivers keep a GPU busy while a process holds more compute queues than the
 hardware has slots (nine queues on gfx1100), so an application that creates its
 own concurrent streams can set `HRX_GPU_QUEUE_COUNT=1` to stay under that limit.
+On this branch (`avalon`), an unset `HRX_GPU_QUEUE_COUNT` provisions one queue;
+set it to an empty value to keep the driver's default.
 
 HIP's automatic scheduling mode favors active waiting for low-latency stream
 synchronization. `hipDeviceScheduleYield` performs a bounded observation period

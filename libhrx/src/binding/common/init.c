@@ -499,8 +499,11 @@ static const char* iree_hal_streaming_gpu_driver_name(void) {
 // concurrent streams can lower this to bound its total hardware queue count.
 static iree_status_t iree_hal_streaming_gpu_queue_count(
     uint32_t* out_queue_count) {
-  *out_queue_count = 0;
+  // Avalon branch: one provisioned queue when the variable is unset (Avalon's
+  // own streams take up to seven more compute queues; nine keep a gfx1100 busy
+  // while idle). An empty value keeps the driver's default.
   const char* value = getenv("HRX_GPU_QUEUE_COUNT");
+  *out_queue_count = value ? 0 : 1;
   if (!value || !value[0]) {
     return iree_ok_status();
   }
