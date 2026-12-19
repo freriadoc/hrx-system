@@ -92,6 +92,11 @@ typedef struct iree_hal_streaming_stream_t {
 
   // True while this object is published as a live explicit HIP stream handle.
   bool is_public_handle_attached;
+  // True when the stream's queue comes from a transfer-only family
+  // (hipHRXStreamCreateTransfer): kernel and graph launches are refused.
+  bool transfer_only;
+  // The transfer stream's own queue (owning reference), NULL otherwise.
+  hrx_queue_t owned_queue;
   // Execution-context membership owning one reference, or NULL.
   struct ihipExecutionCtx_t* execution_context;
   // Next stream in the execution context's intrusive membership list.
@@ -157,6 +162,13 @@ iree_status_t iree_hal_streaming_stream_create(
 // Synchronization: none (reference counting).
 void iree_hal_streaming_stream_retain(iree_hal_streaming_stream_t* stream);
 void iree_hal_streaming_stream_release(iree_hal_streaming_stream_t* stream);
+
+// Creates a stream whose queue comes from the device's transfer-only family
+// (native SDMA queues). FAILED_PRECONDITION when the device has none.
+iree_status_t iree_hal_streaming_stream_create_transfer(
+    iree_hal_streaming_context_t* context,
+    iree_hal_streaming_stream_flags_t flags, iree_allocator_t host_allocator,
+    iree_hal_streaming_stream_t** out_stream);
 
 // True when |stream|'s queue family executes dispatches. A stream on a
 // transfer-only family (hipHRXStreamCreateTransfer) records copies, fills, host

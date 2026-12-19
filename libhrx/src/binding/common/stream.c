@@ -154,8 +154,9 @@ void iree_hal_streaming_stream_set_capture_status(
   }
 }
 
-iree_status_t iree_hal_streaming_stream_create(
+static iree_status_t iree_hal_streaming_stream_create_in_pool(
     iree_hal_streaming_context_t* context,
+    iree_hal_streaming_queue_pool_t* pool, uint32_t transfer_family,
     const hrx_queue_params_t* queue_params,
     iree_hal_streaming_stream_flags_t flags, int priority,
     iree_allocator_t host_allocator, iree_hal_streaming_stream_t** out_stream) {
@@ -176,6 +177,9 @@ iree_status_t iree_hal_streaming_stream_create(
   stream->priority = priority;
   stream->stream_id = 0;
   stream->is_public_handle_attached = false;
+  const bool transfer_only = transfer_family != UINT32_MAX;
+  stream->transfer_only = transfer_only;
+  stream->owned_queue = NULL;
   stream->execution_context = NULL;
   stream->next_execution_context_stream = NULL;
   stream->hrx_stream = NULL;
@@ -200,14 +204,23 @@ iree_status_t iree_hal_streaming_stream_create(
   iree_slim_mutex_initialize(&stream->mutex);
 
   hrx_queue_t default_queue =
-      context->default_stream
+      context->default_stream && !transfer_only
           ? hrx_stream_get_queue(context->default_stream->hrx_stream)
           : NULL;
-  iree_status_t status = iree_hal_streaming_queue_pool_acquire(
-      context->device_entry->queue_pool, queue_params, default_queue,
-      &stream->queue_lease);
-  hrx_queue_t hrx_queue =
-      iree_hal_streaming_queue_lease_queue(&stream->queue_lease);
+  iree_status_t status = iree_ok_status();
+  hrx_queue_t hrx_queue = NULL;
+  if (transfer_only) {
+    // No pool: the transfer family has no provisioned queue. The stream owns
+    // its queue and leaves |queue_lease| empty.
+    status = HRX_CALL(hrx_queue_acquire(context->device_entry->hrx_device,
+                                        transfer_family, queue_params,
+                                        &stream->owned_queue));
+    hrx_queue = stream->owned_queue;
+  } else {
+    status = iree_hal_streaming_queue_pool_acquire(
+        pool, queue_params, default_queue, &stream->queue_lease);
+    hrx_queue = iree_hal_streaming_queue_lease_queue(&stream->queue_lease);
+  }
   if (iree_status_is_ok(status)) {
     status = HRX_CALL(
         hrx_stream_create(hrx_queue, /*flags=*/0, &stream->hrx_stream));
@@ -226,6 +239,35 @@ iree_status_t iree_hal_streaming_stream_create(
   }
   IREE_TRACE_ZONE_END(z0);
   return status;
+}
+
+iree_status_t iree_hal_streaming_stream_create(
+    iree_hal_streaming_context_t* context,
+    const hrx_queue_params_t* queue_params,
+    iree_hal_streaming_stream_flags_t flags, int priority,
+    iree_allocator_t host_allocator, iree_hal_streaming_stream_t** out_stream) {
+  return iree_hal_streaming_stream_create_in_pool(
+      context, context->device_entry->queue_pool, /*transfer_family=*/UINT32_MAX,
+      queue_params, flags, priority, host_allocator, out_stream);
+}
+
+iree_status_t iree_hal_streaming_stream_create_transfer(
+    iree_hal_streaming_context_t* context,
+    iree_hal_streaming_stream_flags_t flags, iree_allocator_t host_allocator,
+    iree_hal_streaming_stream_t** out_stream) {
+  IREE_ASSERT_ARGUMENT(context);
+  IREE_ASSERT_ARGUMENT(out_stream);
+  *out_stream = NULL;
+  const uint32_t family = context->device_entry->transfer_family_ordinal;
+  if (family == UINT32_MAX) {
+    return iree_make_status(IREE_STATUS_FAILED_PRECONDITION,
+                            "the device has no transfer-only queue family");
+  }
+  hrx_queue_params_t params;
+  memset(&params, 0, sizeof(params));
+  return iree_hal_streaming_stream_create_in_pool(
+      context, /*pool=*/NULL, family, &params, flags,
+      /*priority=*/0, host_allocator, out_stream);
 }
 
 iree_status_t iree_hal_streaming_stream_select_cooperative_queue_locked(
@@ -302,6 +344,9 @@ static void iree_hal_streaming_stream_destroy(
 
   hrx_stream_release(stream->hrx_stream);
   iree_hal_streaming_queue_lease_release(&stream->queue_lease);
+  if (stream->owned_queue) {
+    hrx_queue_release(stream->owned_queue);
+  }
 
   // Deinitialize synchronization.
   iree_slim_mutex_deinitialize(&stream->mutex);
@@ -342,11 +387,7 @@ bool iree_hal_streaming_stream_retain_context(
 
 bool iree_hal_streaming_stream_can_dispatch(
     const iree_hal_streaming_stream_t* stream) {
-  return !stream->queue ||
-         iree_any_bit_set(
-             iree_hal_queue_family_spec(iree_hal_queue_family(stream->queue))
-                 ->role_flags,
-             IREE_HAL_QUEUE_FAMILY_ROLE_FLAG_DISPATCH);
+  return !stream->transfer_only;
 }
 
 iree_status_t iree_hal_streaming_stream_flush_locked(

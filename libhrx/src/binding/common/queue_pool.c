@@ -453,6 +453,9 @@ hrx_queue_t iree_hal_streaming_queue_lease_queue(
 bool iree_hal_streaming_queue_lease_try_isolate(
     const iree_hal_streaming_queue_lease_t* lease) {
   iree_hal_streaming_queue_pool_t* pool = lease->pool;
+  if (!pool) {
+    return false;  // an owned queue outside any pool (transfer stream)
+  }
   iree_hal_streaming_queue_pool_slot_t* slot =
       &pool->slots[lease->slot_ordinal];
   if (iree_atomic_load(&slot->isolation, iree_memory_order_relaxed) ==
@@ -478,6 +481,12 @@ void iree_hal_streaming_queue_lease_finish_isolation(
     hrx_timeline_point_t accepted_point, bool terminal,
     iree_hal_streaming_queue_lease_t* out_prefix_lease) {
   iree_hal_streaming_queue_pool_t* pool = lease->pool;
+  if (!pool) {
+    if (out_prefix_lease) {
+      *out_prefix_lease = IREE_HAL_STREAMING_QUEUE_LEASE_EMPTY;
+    }
+    return;
+  }
   iree_hal_streaming_queue_pool_slot_t* slot =
       &pool->slots[lease->slot_ordinal];
   iree_slim_mutex_lock(&pool->mutex);
@@ -507,6 +516,9 @@ void iree_hal_streaming_queue_lease_finish_isolation(
 
 bool iree_hal_streaming_queue_lease_is_isolated(
     const iree_hal_streaming_queue_lease_t* lease) {
+  if (!lease->pool) {
+    return false;
+  }
   return iree_atomic_load(&lease->pool->slots[lease->slot_ordinal].isolation,
                           iree_memory_order_relaxed) >=
          IREE_HAL_STREAMING_QUEUE_RESERVED;

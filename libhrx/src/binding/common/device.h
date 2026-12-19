@@ -61,6 +61,10 @@ typedef struct iree_hal_streaming_device_t {
   hrx_queue_t primary_hrx_queue;
   // Device-owned bounded placement shared by every compatibility context.
   iree_hal_streaming_queue_pool_t* queue_pool;
+  // The device's first transfer-only family (native SDMA queues), or
+  // UINT32_MAX. Its queues have no provisioned placement: each stream of
+  // hipHRXStreamCreateTransfer acquires and owns one.
+  uint32_t transfer_family_ordinal;
 
   // Borrowed callout owner shared by every device in this frontend registry.
   iree_hal_streaming_host_callback_queue_t* host_callbacks;

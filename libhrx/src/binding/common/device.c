@@ -104,6 +104,26 @@ iree_status_t iree_hal_streaming_device_initialize_queue_pool(
   device->primary_queue = primary_queue;
   device->primary_hrx_queue = primary_hrx_queue;
   device->queue_pool = queue_pool;
+
+  // The first transfer-only family, if any.
+  device->transfer_family_ordinal = UINT32_MAX;
+  const size_t family_count = hrx_device_queue_family_count(device->hrx_device);
+  for (uint32_t i = 0; i < family_count; ++i) {
+    hrx_queue_family_info_t info;
+    memset(&info, 0, sizeof(info));
+    iree_status_t status =
+        HRX_CALL(hrx_device_query_queue_family(device->hrx_device, i, &info));
+    if (!iree_status_is_ok(status)) {
+      iree_status_ignore(status);
+      continue;
+    }
+    if (iree_any_bit_set(info.roles, HRX_QUEUE_ROLE_TRANSFER) &&
+        !iree_any_bit_set(info.roles, HRX_QUEUE_ROLE_DISPATCH) &&
+        info.maximum_queue_count > 0) {
+      device->transfer_family_ordinal = i;
+      break;
+    }
+  }
   return iree_ok_status();
 }
 
